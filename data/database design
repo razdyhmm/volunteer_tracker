@@ -1,0 +1,172 @@
+-- VOLUNTEER SCHEDULING TRACKER
+-- Database Design
+-- Course: IT 225 - Advance Database Systems
+
+
+-- Create and use the database
+CREATE DATABASE IF NOT EXISTS volunteer_tracker;
+USE volunteer_tracker;
+
+
+-- TABLE 1: ROLES
+-- Stores the types of roles a volunteer can take
+
+CREATE TABLE roles (
+    role_id     INT AUTO_INCREMENT PRIMARY KEY,
+    role_name   VARCHAR(100) NOT NULL,
+    description TEXT
+);
+
+
+-- TABLE 2: VOLUNTEERS
+-- Stores volunteer personal information
+
+CREATE TABLE volunteers (
+    volunteer_id    INT AUTO_INCREMENT PRIMARY KEY,
+    first_name      VARCHAR(100) NOT NULL,
+    last_name       VARCHAR(100) NOT NULL,
+    email           VARCHAR(150) NOT NULL UNIQUE,
+    phone           VARCHAR(20),
+    date_registered DATE NOT NULL DEFAULT (CURRENT_DATE)
+);
+
+
+-- TABLE 3: EVENTS
+-- Stores events that require volunteer support
+
+CREATE TABLE events (
+    event_id    INT AUTO_INCREMENT PRIMARY KEY,
+    event_name  VARCHAR(150) NOT NULL,
+    location    VARCHAR(200),
+    event_date  DATE NOT NULL,
+    status      ENUM('Active', 'Completed', 'Cancelled') DEFAULT 'Active'
+);
+
+
+-- TABLE 4: SHIFTS
+-- Each event can have multiple time slots (shifts)
+
+CREATE TABLE shifts (
+    shift_id        INT AUTO_INCREMENT PRIMARY KEY,
+    event_id        INT NOT NULL,
+    start_time      TIME NOT NULL,
+    end_time        TIME NOT NULL,
+    slots_available INT NOT NULL DEFAULT 1,
+    CONSTRAINT fk_shift_event FOREIGN KEY (event_id) REFERENCES events(event_id)
+        ON DELETE CASCADE
+);
+
+
+-- TABLE 5: ASSIGNMENTS
+-- Links volunteers to shifts and roles (junction table)
+
+CREATE TABLE assignments (
+    assignment_id   INT AUTO_INCREMENT PRIMARY KEY,
+    volunteer_id    INT NOT NULL,
+    shift_id        INT NOT NULL,
+    role_id         INT NOT NULL,
+    status          ENUM('Confirmed', 'Pending', 'Cancelled') DEFAULT 'Pending',
+    assigned_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_assign_volunteer FOREIGN KEY (volunteer_id) REFERENCES volunteers(volunteer_id)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_assign_shift FOREIGN KEY (shift_id) REFERENCES shifts(shift_id)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_assign_role FOREIGN KEY (role_id) REFERENCES roles(role_id)
+        ON DELETE CASCADE
+);
+
+
+CREATE TABLE IF NOT EXISTS users (
+    id           INT AUTO_INCREMENT PRIMARY KEY,
+    name         VARCHAR(100) NOT NULL,
+    email        VARCHAR(150) NOT NULL UNIQUE,
+    password     VARCHAR(255) NOT NULL,
+    role         ENUM('admin', 'volunteer') DEFAULT 'volunteer',
+    volunteer_id INT DEFAULT NULL,           -- links to volunteers table if role=volunteer
+    created_at   DATETIME DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_user_volunteer FOREIGN KEY (volunteer_id)
+        REFERENCES volunteers(volunteer_id) ON DELETE SET NULL
+);
+
+
+-- SAMPLE DATA
+
+
+-- Roles
+INSERT INTO roles (role_name, description) VALUES
+('Usher',       'Guides attendees to their seats and manages entry points'),
+('Medic',       'Provides first aid and health assistance during events'),
+('Logistics',   'Handles setup, teardown, and equipment management'),
+('Registration','Manages check-in and attendee records at entry'),
+('Security',    'Monitors event perimeter and ensures attendee safety'),
+('Photographer','Documents the event through photos and videos');
+
+-- Volunteers
+INSERT INTO volunteers (first_name, last_name, email, phone, date_registered) VALUES
+('Maria',   'Santos',   'maria.santos@email.com',   '09171234001', '2026-01-10'),
+('Jose',    'Reyes',    'jose.reyes@email.com',     '09181234002', '2026-01-12'),
+('Ana',     'Cruz',     'ana.cruz@email.com',       '09191234003', '2026-01-15'),
+('Carlos',  'Garcia',   'carlos.garcia@email.com',  '09201234004', '2026-01-18'),
+('Liza',    'Bautista', 'liza.bautista@email.com',  '09211234005', '2026-01-20'),
+('Marco',   'Dela Cruz','marco.delacruz@email.com', '09221234006', '2026-02-01'),
+('Nina',    'Villanueva','nina.villanueva@email.com','09231234007', '2026-02-05'),
+('Rafael',  'Torres',   'rafael.torres@email.com',  '09241234008', '2026-02-10'),
+('Sophia',  'Ramos',    'sophia.ramos@email.com',   '09251234009', '2026-02-14'),
+('Diego',   'Mendoza',  'diego.mendoza@email.com',  '09261234010', '2026-02-20');
+
+-- Events
+INSERT INTO events (event_name, location, event_date, status) VALUES
+('Community Health Fair',       'City Plaza, CDO',          '2026-03-05', 'Completed'),
+('Youth Leadership Summit',     'Convention Center, CDO',   '2026-03-20', 'Completed'),
+('Tree Planting Drive',         'Macahambus Hill, CDO',     '2026-04-10', 'Completed'),
+('Blood Donation Drive',        'SM City CDO',              '2026-04-25', 'Active'),
+('Coastal Cleanup',             'Macajalar Bay, CDO',       '2026-05-15', 'Active'),
+('Senior Citizens Day',         'Barangay Hall, CDO',       '2026-05-30', 'Active');
+
+-- Shifts
+INSERT INTO shifts (event_id, start_time, end_time, slots_available) VALUES
+-- Community Health Fair (event 1) - 2 shifts
+(1, '07:00:00', '11:00:00', 5),
+(1, '11:00:00', '15:00:00', 5),
+-- Youth Leadership Summit (event 2) - 2 shifts
+(2, '08:00:00', '12:00:00', 4),
+(2, '12:00:00', '17:00:00', 4),
+-- Tree Planting Drive (event 3) - 1 shift
+(3, '06:00:00', '10:00:00', 6),
+-- Blood Donation Drive (event 4) - 2 shifts
+(4, '09:00:00', '13:00:00', 3),
+(4, '13:00:00', '17:00:00', 3),
+-- Coastal Cleanup (event 5) - 1 shift
+(5, '06:30:00', '10:30:00', 8),
+-- Senior Citizens Day (event 6) - 2 shifts
+(6, '08:00:00', '12:00:00', 4),
+(6, '12:00:00', '16:00:00', 4);
+
+-- Assignments
+INSERT INTO assignments (volunteer_id, shift_id, role_id, status, assigned_at) VALUES
+-- Event 1: Community Health Fair
+(1,  1, 4, 'Confirmed', '2026-02-20 09:00:00'),  -- Maria - Registration
+(2,  1, 2, 'Confirmed', '2026-02-20 09:05:00'),  -- Jose  - Medic
+(3,  2, 1, 'Confirmed', '2026-02-20 09:10:00'),  -- Ana   - Usher
+(4,  2, 3, 'Confirmed', '2026-02-20 09:15:00'),  -- Carlos- Logistics
+-- Event 2: Youth Leadership Summit
+(5,  3, 4, 'Confirmed', '2026-03-01 10:00:00'),  -- Liza  - Registration
+(6,  3, 5, 'Confirmed', '2026-03-01 10:05:00'),  -- Marco - Security
+(7,  4, 1, 'Confirmed', '2026-03-01 10:10:00'),  -- Nina  - Usher
+(8,  4, 6, 'Confirmed', '2026-03-01 10:15:00'),  -- Rafael- Photographer
+-- Event 3: Tree Planting Drive
+(1,  5, 3, 'Confirmed', '2026-03-15 08:00:00'),  -- Maria - Logistics
+(9,  5, 3, 'Confirmed', '2026-03-15 08:05:00'),  -- Sophia- Logistics
+(10, 5, 1, 'Confirmed', '2026-03-15 08:10:00'),  -- Diego - Usher
+-- Event 4: Blood Donation Drive
+(2,  6, 2, 'Confirmed', '2026-04-01 09:00:00'),  -- Jose  - Medic
+(3,  6, 4, 'Pending',   '2026-04-01 09:05:00'),  -- Ana   - Registration
+(4,  7, 5, 'Confirmed', '2026-04-01 09:10:00'),  -- Carlos- Security
+-- Event 5: Coastal Cleanup
+(5,  8, 3, 'Confirmed', '2026-04-10 07:00:00'),  -- Liza  - Logistics
+(6,  8, 3, 'Confirmed', '2026-04-10 07:05:00'),  -- Marco - Logistics
+(7,  8, 1, 'Pending',   '2026-04-10 07:10:00'),  -- Nina  - Usher
+-- Event 6: Senior Citizens Day
+(8,  9, 4, 'Confirmed', '2026-04-15 08:00:00'),  -- Rafael- Registration
+(9,  9, 2, 'Confirmed', '2026-04-15 08:05:00'),  -- Sophia- Medic
+(10,10, 1, 'Pending',   '2026-04-15 08:10:00');  -- Diego - Usher

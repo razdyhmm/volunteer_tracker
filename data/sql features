@@ -1,0 +1,222 @@
+-- SECTION A: AGGREGATION FUNCTIONS
+-- Uses COUNT, SUM, AVG, MAX, MIN
+
+
+-- Query A1: Total volunteers, average assignments per volunteer,
+--           and the most/least active volunteer (by assignment count)
+SELECT
+    COUNT(DISTINCT v.volunteer_id)                          AS total_volunteers,
+    COUNT(a.assignment_id)                                  AS total_assignments,
+    ROUND(COUNT(a.assignment_id) / COUNT(DISTINCT v.volunteer_id), 2) AS avg_assignments_per_volunteer,
+    MAX(sub.assignment_count)                               AS max_assignments_by_one_volunteer,
+    MIN(sub.assignment_count)                               AS min_assignments_by_one_volunteer
+FROM volunteers v
+LEFT JOIN assignments a ON v.volunteer_id = a.volunteer_id
+JOIN (
+    SELECT volunteer_id, COUNT(*) AS assignment_count
+    FROM assignments
+    GROUP BY volunteer_id
+) sub ON v.volunteer_id = sub.volunteer_id;
+
+
+-- Query A2: Per-event summary — total shifts, total slots, confirmed volunteers
+SELECT
+    e.event_name,
+    e.event_date,
+    e.status,
+    COUNT(DISTINCT s.shift_id)                              AS total_shifts,
+    SUM(s.slots_available)                                  AS total_slots,
+    COUNT(DISTINCT CASE WHEN a.status = 'Confirmed' 
+          THEN a.assignment_id END)                         AS confirmed_volunteers,
+    COUNT(DISTINCT CASE WHEN a.status = 'Pending' 
+          THEN a.assignment_id END)                         AS pending_volunteers
+FROM events e
+LEFT JOIN shifts s      ON e.event_id     = s.event_id
+LEFT JOIN assignments a ON s.shift_id     = a.shift_id
+GROUP BY e.event_id, e.event_name, e.event_date, e.status
+ORDER BY e.event_date;
+
+
+-- Query A3: Role popularity — how many times each role has been assigned
+SELECT
+    r.role_name,
+    COUNT(a.assignment_id)                                  AS times_assigned,
+    COUNT(DISTINCT a.volunteer_id)                          AS unique_volunteers,
+    ROUND(AVG(TIMESTAMPDIFF(HOUR, sh.start_time, sh.end_time)), 2) AS avg_shift_hours
+FROM roles r
+LEFT JOIN assignments a ON r.role_id   = a.role_id
+LEFT JOIN shifts sh     ON a.shift_id  = sh.shift_id
+GROUP BY r.role_id, r.role_name
+ORDER BY times_assigned DESC;
+
+
+
+-- SECTION B: JOIN OPERATIONS (3+ tables, multiple JOINs)
+
+
+-- Query B1: Full assignment details — volunteer, event, shift, role, status
+--           Joins: assignments + volunteers + shifts + events + roles (5 tables)
+SELECT
+    CONCAT(v.first_name, ' ', v.last_name)                 AS volunteer_name,
+    v.email,
+    e.event_name,
+    e.event_date,
+    e.location,
+    sh.start_time,
+    sh.end_time,
+    r.role_name,
+    a.status                                                AS assignment_status,
+    a.assigned_at
+FROM assignments a
+JOIN volunteers  v  ON a.volunteer_id = v.volunteer_id
+JOIN shifts      sh ON a.shift_id     = sh.shift_id
+JOIN events      e  ON sh.event_id    = e.event_id
+JOIN roles       r  ON a.role_id      = r.role_id
+ORDER BY e.event_date, sh.start_time, volunteer_name;
+
+
+-- Query B2: Volunteers with NO assignments yet
+--           Joins: volunteers + assignments (LEFT JOIN to find missing matches)
+SELECT
+    v.volunteer_id,
+    CONCAT(v.first_name, ' ', v.last_name)                 AS volunteer_name,
+    v.email,
+    v.date_registered
+FROM volunteers v
+LEFT JOIN assignments a ON v.volunteer_id = a.volunteer_id
+WHERE a.assignment_id IS NULL
+ORDER BY v.date_registered;
+
+
+-- Query B3: Shifts that still have open slots (slots_available > confirmed count)
+--           Joins: shifts + events + assignments (3 tables)
+SELECT
+    e.event_name,
+    e.event_date,
+    sh.shift_id,
+    sh.start_time,
+    sh.end_time,
+    sh.slots_available,
+    COUNT(CASE WHEN a.status = 'Confirmed' THEN 1 END)     AS filled_slots,
+    sh.slots_available - COUNT(CASE WHEN a.status = 'Confirmed' THEN 1 END) AS open_slots
+FROM shifts sh
+JOIN events e       ON sh.event_id = e.event_id
+LEFT JOIN assignments a ON sh.shift_id = a.shift_id
+GROUP BY sh.shift_id, e.event_name, e.event_date, sh.start_time, sh.end_time, sh.slots_available
+HAVING open_slots > 0
+ORDER BY e.event_date;
+
+
+
+-- SECTION C: SUBQUERIES (at least 3)
+
+
+-- Query C1 (Subquery in WHERE): Volunteers assigned to more than 1 event
+SELECT
+    CONCAT(v.first_name, ' ', v.last_name)                 AS volunteer_name,
+    v.email
+FROM volunteers v
+WHERE v.volunteer_id IN (
+    SELECT a.volunteer_id
+    FROM assignments a
+    JOIN shifts sh ON a.shift_id = sh.shift_id
+    GROUP BY a.volunteer_id
+    HAVING COUNT(DISTINCT sh.event_id) > 1
+)
+ORDER BY volunteer_name;
+
+
+-- Query C2 (Subquery in FROM): Events where confirmed volunteers exceed average
+SELECT
+    event_name,
+    event_date,
+    confirmed_count
+FROM (
+    SELECT
+        e.event_name,
+        e.event_date,
+        COUNT(CASE WHEN a.status = 'Confirmed' THEN 1 END) AS confirmed_count
+    FROM events e
+    JOIN shifts sh      ON e.event_id  = sh.event_id
+    LEFT JOIN assignments a ON sh.shift_id = a.shift_id
+    GROUP BY e.event_id, e.event_name, e.event_date
+) AS event_summary
+WHERE confirmed_count > (
+    SELECT AVG(confirmed_per_event)
+    FROM (
+        SELECT COUNT(CASE WHEN a.status = 'Confirmed' THEN 1 END) AS confirmed_per_event
+        FROM events e
+        JOIN shifts sh      ON e.event_id  = sh.event_id
+        LEFT JOIN assignments a ON sh.shift_id = a.shift_id
+        GROUP BY e.event_id
+    ) AS avg_sub
+)
+ORDER BY confirmed_count DESC;
+
+
+-- Query C3 (Subquery in SELECT): Each volunteer with their most recent event
+SELECT
+    CONCAT(v.first_name, ' ', v.last_name)                 AS volunteer_name,
+    v.email,
+    (
+        SELECT e.event_name
+        FROM assignments a2
+        JOIN shifts sh2 ON a2.shift_id  = sh2.shift_id
+        JOIN events  e  ON sh2.event_id = e.event_id
+        WHERE a2.volunteer_id = v.volunteer_id
+        ORDER BY e.event_date DESC
+        LIMIT 1
+    )                                                       AS most_recent_event,
+    (
+        SELECT e.event_date
+        FROM assignments a2
+        JOIN shifts sh2 ON a2.shift_id  = sh2.shift_id
+        JOIN events  e  ON sh2.event_id = e.event_id
+        WHERE a2.volunteer_id = v.volunteer_id
+        ORDER BY e.event_date DESC
+        LIMIT 1
+    )                                                       AS most_recent_date
+FROM volunteers v
+ORDER BY most_recent_date DESC;
+
+
+
+-- SECTION D: COMMON TABLE EXPRESSION (CTE)
+
+
+-- Query D1: Volunteer activity report using CTE
+-- CTE summarizes each volunteer's total assignments, confirmed count,
+-- pending count, and number of distinct events attended.
+-- Main query joins back to volunteers and roles for a full report.
+
+WITH volunteer_summary AS (
+    SELECT
+        a.volunteer_id,
+        COUNT(a.assignment_id)                              AS total_assignments,
+        COUNT(CASE WHEN a.status = 'Confirmed' THEN 1 END) AS confirmed,
+        COUNT(CASE WHEN a.status = 'Pending'   THEN 1 END) AS pending,
+        COUNT(CASE WHEN a.status = 'Cancelled' THEN 1 END) AS cancelled,
+        COUNT(DISTINCT sh.event_id)                         AS events_attended,
+        MAX(a.assigned_at)                                  AS last_assigned
+    FROM assignments a
+    JOIN shifts sh ON a.shift_id = sh.shift_id
+    GROUP BY a.volunteer_id
+)
+SELECT
+    CONCAT(v.first_name, ' ', v.last_name)                 AS volunteer_name,
+    v.email,
+    v.date_registered,
+    vs.total_assignments,
+    vs.confirmed,
+    vs.pending,
+    vs.cancelled,
+    vs.events_attended,
+    vs.last_assigned,
+    CASE
+        WHEN vs.confirmed >= 3  THEN 'High Activity'
+        WHEN vs.confirmed >= 1  THEN 'Moderate Activity'
+        ELSE                         'Low Activity'
+    END                                                     AS activity_level
+FROM volunteer_summary vs
+JOIN volunteers v ON vs.volunteer_id = v.volunteer_id
+ORDER BY vs.confirmed DESC, vs.total_assignments DESC;
